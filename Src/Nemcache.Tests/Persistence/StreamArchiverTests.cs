@@ -22,6 +22,7 @@ namespace Nemcache.Tests.Persistence
         [TearDown]
         public void TearDown()
         {
+            _streamArchiver.Dispose();
             _originalCache.Dispose();
         }
 
@@ -35,7 +36,7 @@ namespace Nemcache.Tests.Persistence
             _writeStream = new MemoryStream();
             _mockFile.Setup(s => s.Open(
                 It.IsAny<string>(),
-                It.Is<FileMode>(fm => fm == FileMode.OpenOrCreate),
+                It.Is<FileMode>(fm => fm == FileMode.Append),
                 It.Is<FileAccess>(fa => fa == FileAccess.Write))).Returns(_writeStream);
 
             _mockFileSystem = new Mock<IFileSystem>();
@@ -61,8 +62,16 @@ namespace Nemcache.Tests.Persistence
         }
 
         [Test]
+        public void LogIsNotOpenedUntilTheFirstWrite()
+        {
+            // The restorer reads the existing log at start-up, so the archiver must not hold it open yet.
+            _mockFile.Verify(f => f.Open(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>()), Times.Never());
+        }
+
+        [Test]
         public void CompleteWillDisposeStream()
         {
+            _originalCache.Store("my_key", 0, Encoding.ASCII.GetBytes("Payload"), DateTime.MaxValue);
             _streamArchiver.OnCompleted();
             Assert.That(_writeStream.CanWrite, Is.False); // TODO: Replace with a test double?
         }
@@ -70,6 +79,7 @@ namespace Nemcache.Tests.Persistence
         [Test]
         public void ErrorWillDisposeStream()
         {
+            _originalCache.Store("my_key", 0, Encoding.ASCII.GetBytes("Payload"), DateTime.MaxValue);
             _streamArchiver.OnError(new Exception());
             Assert.That(_writeStream.CanWrite, Is.False); // TODO: Replace with a test double?
         }

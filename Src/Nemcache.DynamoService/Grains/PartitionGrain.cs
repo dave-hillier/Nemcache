@@ -34,8 +34,9 @@ namespace Nemcache.DynamoService.Grains
             var archiver = new StreamArchiver(_fileSystem, logPath, (MemCache)_cache, 10_000);
             var restorer = new CacheRestorer(_cache, _fileSystem, logPath);
             _persistence = new StreamPersistence(archiver, restorer);
-            _cache.Notifications.Subscribe(_persistence);
+            // Restore before subscribing, otherwise every restored entry is appended to the log again.
             _persistence.Restore();
+            _cache.Notifications.Subscribe(_persistence);
             return base.OnActivateAsync(cancellationToken);
         }
 

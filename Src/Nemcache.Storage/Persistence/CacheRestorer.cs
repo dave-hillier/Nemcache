@@ -36,7 +36,8 @@ namespace Nemcache.Storage.Persistence
             {
                 var newLog = RebuildLog().ToArray();
 
-                var tempFileName = Path.GetTempFileName();
+                // Beside the log, not in the system temp directory: File.Replace cannot cross file systems.
+                var tempFileName = _path + ".tmp";
 
                 WriteToFile(tempFileName, newLog);
                 ReplacePreviousLogFile(tempFileName);
@@ -69,7 +70,7 @@ namespace Nemcache.Storage.Persistence
 
         private void WriteToFile(string path, IEnumerable<ArchiveEntry> newLog)
         {
-            using (var stream = _fileSystem.File.Open(path, FileMode.OpenOrCreate, FileAccess.Write))
+            using (var stream = _fileSystem.File.Open(path, FileMode.Create, FileAccess.Write))
             {
                 foreach (var archiveEntry in newLog)
                 {

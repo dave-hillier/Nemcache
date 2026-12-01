@@ -31,7 +31,7 @@ namespace Nemcache.Tests.Persistence
             _writeStream = new MemoryStream();
             _mockFile.Setup(s => s.Open(
                 It.IsAny<string>(),
-                It.Is<FileMode>(fm => fm == FileMode.OpenOrCreate),
+                It.Is<FileMode>(fm => fm == FileMode.Create),
                 It.Is<FileAccess>(fa => fa == FileAccess.Write))).Returns(_writeStream);
 
             _mockFileSystem = new Mock<IFileSystem>();
@@ -127,18 +127,18 @@ namespace Nemcache.Tests.Persistence
         [Test]
         public void LogIsReplacedWithCompacted() 
         {
-            // TODO: test that temp file name is same in open and replace
             _mockFile.Setup(s => s.Open(
-                It.IsAny<string>(),
-                It.Is<FileMode>(fm => fm == FileMode.OpenOrCreate),
+                It.Is<string>(path => path == "log.tmp"),
+                It.Is<FileMode>(fm => fm == FileMode.Create),
                 It.Is<FileAccess>(fa => fa == FileAccess.Write))).Returns(_writeStream);
 
             GivenLogFile("log", CreateLogStream());
 
             _cacheRestorer.RestoreCache();
 
+            // The compacted log is written beside the original and swapped in.
             _mockFile.Verify(file => file.Replace(
-                It.IsAny<string>(), 
+                It.Is<string>(s => s == "log.tmp"),
                 It.Is<string>(d => d == "log"), 
                 It.IsAny<string>(), 
                 It.IsAny<bool>()), Times.Once());
