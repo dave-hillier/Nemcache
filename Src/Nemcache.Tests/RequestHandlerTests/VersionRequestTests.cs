@@ -26,7 +26,7 @@ namespace Nemcache.Tests.RequestHandlerIntegrationTests
         {
             var flushRequest = Encoding.ASCII.GetBytes("version\r\n");
             var response = Dispatch(flushRequest);
-            Assert.That(response.ToAsciiString(), Is.EqualTo("Nemcache 1.0.0.0\r\n"));
+            Assert.That(response.ToAsciiString(), Is.EqualTo("VERSION 1.0.0.0\r\n"));
         }
     }
 }

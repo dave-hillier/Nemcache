@@ -46,7 +46,7 @@ namespace Nemcache.Tests.RequestHandlerIntegrationTests
             touchBuilder.WithExpiry(1);
             var response = Dispatch(touchBuilder.ToAsciiRequest());
 
-            Assert.That(response.ToAsciiString(), Is.EqualTo("OK\r\n"));
+            Assert.That(response.ToAsciiString(), Is.EqualTo("TOUCHED\r\n"));
         }
 
         [Test]

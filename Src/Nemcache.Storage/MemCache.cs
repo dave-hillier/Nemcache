@@ -104,7 +104,7 @@ namespace Nemcache.Storage
                         if (positive)
                             value += incr;
                         else
-                            value -= incr;
+                            value = incr > value ? 0 : value - incr; // decr never goes below 0
                         resultData = Encoding.ASCII.GetBytes(value.ToString(CultureInfo.InvariantCulture));
                         entry.Data = resultData;
                         return entry;

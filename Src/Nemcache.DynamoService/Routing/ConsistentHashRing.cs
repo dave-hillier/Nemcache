@@ -62,19 +62,30 @@ namespace Nemcache.DynamoService.Routing
             return _ring[_ring.First().Key];
         }
 
+        /// <summary>
+        /// Returns <paramref name="count"/> nodes for <paramref name="key"/>: distinct physical nodes,
+        /// walking clockwise from the key's position. Adjacent virtual nodes often belong to the same
+        /// physical node, so those are skipped. If more nodes are requested than exist, the sequence of
+        /// distinct nodes repeats.
+        /// </summary>
         public IEnumerable<string> GetNodes(string key, int count)
         {
             if (_ring.Count == 0) throw new InvalidOperationException("Hash ring is empty");
+
             var keys = _ring.Keys.ToList();
-            uint hash = Hash(key);
-            int index = keys.BinarySearch(hash);
-            if (index < 0) index = ~index;
-            for (int i = 0; i < count; i++)
+            int start = keys.BinarySearch(Hash(key));
+            if (start < 0) start = ~start;
+
+            var distinct = new List<string>();
+            var seen = new HashSet<string>();
+            for (int i = 0; i < keys.Count && distinct.Count < count; i++)
             {
-                if (index >= keys.Count) index = 0;
-                yield return _ring[keys[index]];
-                index++;
+                var node = _ring[keys[(start + i) % keys.Count]];
+                if (seen.Add(node))
+                    distinct.Add(node);
             }
+
+            return Enumerable.Range(0, count).Select(i => distinct[i % distinct.Count]).ToList();
         }
     }
 }

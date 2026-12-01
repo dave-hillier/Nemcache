@@ -152,6 +152,17 @@ namespace Nemcache.Tests.Persistence
             {
                 Assert.That(store.TryGet("good", out var val), Is.True);
                 Assert.That(val, Is.EqualTo(new byte[] {1,2,3}));
+                Assert.That(store.TryGet("bad", out _), Is.False, "a torn record must not be served as data");
+                store.Put("after", new byte[] { 7, 8, 9 });
+            }
+
+            // Writes made after recovery must survive another restart.
+            using (var store = new HybridLogStore(_fs, path, 100))
+            {
+                Assert.That(store.TryGet("good", out var val), Is.True);
+                Assert.That(val, Is.EqualTo(new byte[] { 1, 2, 3 }));
+                Assert.That(store.TryGet("after", out var after), Is.True);
+                Assert.That(after, Is.EqualTo(new byte[] { 7, 8, 9 }));
             }
         }
     }

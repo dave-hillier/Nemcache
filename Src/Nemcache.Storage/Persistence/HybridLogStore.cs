@@ -42,7 +42,7 @@ namespace Nemcache.Storage.Persistence
 
         public void Put(string key, byte[] value)
         {
-            var offset = _memLog.Position;
+            var offset = _memLog.Seek(0, SeekOrigin.End);
             WriteEntry(_memLog, key, value);
             _index[key] = new Entry { InMemory = true, Offset = offset, Length = value.Length };
             if (_memLog.Length >= _memoryLimit)
@@ -57,6 +57,7 @@ namespace Nemcache.Storage.Persistence
 
             if (entry.InMemory)
             {
+                // Put and Delete seek back to the end before appending, so moving the position is safe.
                 _memLog.Position = entry.Offset;
                 value = ReadEntry(_memLog).value;
                 return true;
@@ -71,6 +72,7 @@ namespace Nemcache.Storage.Persistence
         public void Delete(string key)
         {
             _index.Remove(key);
+            _memLog.Seek(0, SeekOrigin.End);
             WriteEntry(_memLog, key, Array.Empty<byte>()); // tombstone
             if (_memLog.Length >= _memoryLimit)
                 Flush();
@@ -131,13 +133,13 @@ namespace Nemcache.Storage.Persistence
         private static (string key, byte[] value) ReadEntry(Stream stream)
         {
             Span<byte> header = stackalloc byte[8];
-            stream.Read(header);
+            stream.ReadExactly(header);
             var keyLen = BitConverter.ToInt32(header.Slice(0, 4));
             var valLen = BitConverter.ToInt32(header.Slice(4, 4));
             var keyBytes = new byte[keyLen];
-            stream.Read(keyBytes, 0, keyLen);
+            stream.ReadExactly(keyBytes);
             var valBytes = new byte[valLen];
-            stream.Read(valBytes, 0, valLen);
+            stream.ReadExactly(valBytes);
             return (System.Text.Encoding.UTF8.GetString(keyBytes), valBytes);
         }
 
@@ -146,16 +148,55 @@ namespace Nemcache.Storage.Persistence
             if (!_fileSystem.File.Exists(_logPath))
                 return;
 
-            using var stream = _fileSystem.File.Open(_logPath, FileMode.OpenOrCreate, FileAccess.Read) as FileStream;
-            while (stream!.Position < stream.Length)
+            long goodLength, fileLength;
+            using (var stream = _fileSystem.File.Open(_logPath, FileMode.Open, FileAccess.Read))
             {
-                var offset = stream.Position;
-                var entry = ReadEntry(stream);
-                if (entry.value.Length == 0)
-                    _index.Remove(entry.key);
-                else
-                    _index[entry.key] = new Entry { InMemory = false, Offset = offset, Length = entry.value.Length };
+                goodLength = fileLength = stream.Length;
+                while (stream.Position < stream.Length)
+                {
+                    var offset = stream.Position;
+                    if (!TryReadEntry(stream, out var key, out var value))
+                    {
+                        goodLength = offset;
+                        break;
+                    }
+                    if (value.Length == 0)
+                        _index.Remove(key);
+                    else
+                        _index[key] = new Entry { InMemory = false, Offset = offset, Length = value.Length };
+                }
             }
+            // Drop a torn final record so new appends start on a record boundary.
+            if (goodLength < fileLength)
+                TruncateTornTail(_logPath, goodLength);
+        }
+
+        /// <summary>
+        /// Reads one record, or returns false if the stream ends part-way through it (a torn write).
+        /// </summary>
+        private static bool TryReadEntry(Stream stream, out string key, out byte[] value)
+        {
+            key = string.Empty;
+            value = Array.Empty<byte>();
+            Span<byte> header = stackalloc byte[8];
+            if (stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length)
+                return false;
+            var keyLen = BitConverter.ToInt32(header.Slice(0, 4));
+            var valLen = BitConverter.ToInt32(header.Slice(4, 4));
+            if (keyLen < 0 || valLen < 0 || (long)keyLen + valLen > stream.Length - stream.Position)
+                return false;
+            var keyBytes = new byte[keyLen];
+            stream.ReadExactly(keyBytes);
+            value = new byte[valLen];
+            stream.ReadExactly(value);
+            key = System.Text.Encoding.UTF8.GetString(keyBytes);
+            return true;
+        }
+
+        private void TruncateTornTail(string path, long length)
+        {
+            using var stream = _fileSystem.File.Open(path, FileMode.Open, FileAccess.Write);
+            stream.SetLength(length);
         }
 
         public void Dispose()
