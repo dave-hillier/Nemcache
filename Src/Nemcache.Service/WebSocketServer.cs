@@ -17,12 +17,10 @@ namespace Nemcache.Service
         private readonly Func<IObserver<string>, CacheEntrySubscriptionHandler> _handlerFactory;
         private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
         private readonly HttpListener _listener = new HttpListener();
-        private readonly TaskFactory _taskFactory;
 
         public WebSocketServer(IEnumerable<string> prefixes, Func<IObserver<String>, CacheEntrySubscriptionHandler> handlerFactory)
         {
             _handlerFactory = handlerFactory;
-            _taskFactory = new TaskFactory(_cancellationTokenSource.Token);
             foreach (var prefix in prefixes)
             {
                 _listener.Prefixes.Add(prefix);
@@ -32,10 +30,11 @@ namespace Nemcache.Service
         public void Start()
         {
             _listener.Start();
-            _taskFactory.StartNew(ListenForClients);
+            _ = Task.Run(ListenForClientsAsync);
         }
 
-        private async void ListenForClients()
+        // Never async void: an escaping exception would terminate the process.
+        private async Task ListenForClientsAsync()
         {
             while (!_cancellationTokenSource.IsCancellationRequested && _listener.IsListening)
             {
@@ -44,17 +43,13 @@ namespace Nemcache.Service
                 {
                     httpContext = await _listener.GetContextAsync();
                 }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                catch (HttpListenerException)
+                catch (Exception e) when (e is ObjectDisposedException or HttpListenerException or InvalidOperationException)
                 {
                     break;
                 }
                 if (httpContext != null)
                 {
-                    _taskFactory.StartNew(() => OnClientConnection(httpContext));
+                    _ = Task.Run(() => OnClientConnection(httpContext));
                 }
             }
         }

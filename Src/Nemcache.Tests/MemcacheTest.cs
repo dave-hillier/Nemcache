@@ -136,6 +136,26 @@ namespace Nemcache.Tests
         }
 
         [Test]
+        public void ConcurrentReplacesKeepUsedAccurate()
+        {
+            // Regression: Replace used to subtract the old size before swapping, so concurrent replaces
+            // drove Used negative (reported as a huge ulong) and MakeSpaceForNewEntry evicted forever.
+            _cache.Add("k", 0, DateTime.MaxValue, new byte[] { 0 });
+
+            var work = Task.Run(() =>
+            {
+                for (int round = 0; round < 500; round++)
+                {
+                    Parallel.For(0, 16, i => _cache.Replace("k", 0, DateTime.MaxValue, new byte[] { (byte)i }));
+                }
+            });
+
+            Assert.That(work.Wait(TimeSpan.FromSeconds(30)), Is.True, "concurrent replaces should not hang");
+            Assert.That(_cache.Used, Is.EqualTo(1UL));
+            Assert.That(_cache.Get("k").Data, Has.Length.EqualTo(1));
+        }
+
+        [Test]
         public void GetSingleItem()
         {
             _cache.Store("k", 0, Encoding.ASCII.GetBytes("foo"), DateTime.MinValue + TimeSpan.FromSeconds(10));
