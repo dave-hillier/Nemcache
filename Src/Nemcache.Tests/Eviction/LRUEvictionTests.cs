@@ -10,6 +10,12 @@ namespace Nemcache.Tests.Eviction
     {
         private MemCache _cache;
 
+        [TearDown]
+        public void TearDown()
+        {
+            _cache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {

@@ -33,6 +33,28 @@ After installation start the service with:
 sc start Nemcache
 ```
 
+## Configuration
+
+Settings live in the `Nemcache` section of `Src/Nemcache.Service/appsettings.json`
+and can be overridden by any standard .NET configuration source:
+
+| Setting | Default | Description |
+| ------- | ------- | ----------- |
+| `Capacity` | `4294967296` | Maximum cache size in bytes |
+| `Port` | `11222` | TCP port for the memcache protocol |
+| `HttpPrefix` | `http://localhost:8222/` | Base URL for the `cache/`, `static/` and `sub/` endpoints |
+| `UseBitcask` | `false` | Use the Bitcask store instead of the stream log |
+| `StaticFileRoot` | `client/dist` | Directory served under `static/` |
+| `StaticFileTypes` | html, js, css, svg | Extension to content-type map for static files |
+
+For example, to listen on the standard memcached port:
+
+```bash
+dotnet run --project Src/Nemcache.Service -- --Nemcache:Port 11211
+```
+
+or set the environment variable `Nemcache__Port=11211`.
+
 ## Status
 
 The following commands from the [Memcached specification](https://raw.github.com/memcached/memcached/master/doc/protocol.txt)
@@ -66,7 +88,8 @@ Nemcache provides three persistence options for the on-disk cache log:
 * **Stream log (default)** – Each cache notification is serialized using
   protobuf and appended to `cachelog.bin`. On startup the log is replayed to
   restore the cache state.
-* **Bitcask store** – When `NEMCACHE_USE_BITCASK=1` is set, updates are written
+* **Bitcask store** – When `Nemcache:UseBitcask` is `true` (or the legacy
+  `NEMCACHE_USE_BITCASK=1` environment variable is set), updates are written
   as raw key/value pairs to numbered data files while an in-memory directory
   tracks the latest offset for each key. A design overview is available in
   [docs/bitcask-notes.md](docs/bitcask-notes.md).
@@ -85,9 +108,17 @@ Nemcache provides three persistence options for the on-disk cache log:
 
 ## Running Tests
 
-Run all unit tests with:
+Build everything with `dotnet build Src/Nemcache.slnx`, then run the tests with:
 
 ```bash
 dotnet test Src/Nemcache.Tests/Nemcache.Tests.csproj
 dotnet test Src/Nemcache.DynamoService.Tests/Nemcache.DynamoService.Tests.csproj
+dotnet test Src/Nemcache.Comms.IntegrationTest/Nemcache.Comms.IntegrationTest.csproj
 ```
+
+## Build layout
+
+* `global.json` pins the .NET SDK major version (10.0, rolling forward to the latest feature band).
+* `Src/Directory.Build.props` holds the settings shared by every project (target framework, nullable, implicit usings).
+* `Src/Directory.Packages.props` holds every NuGet package version ([central package management](https://learn.microsoft.com/nuget/consume-packages/central-package-management)); project files reference packages without versions.
+* Dependabot (`.github/dependabot.yml`) opens weekly grouped update PRs for NuGet, npm and GitHub Actions.

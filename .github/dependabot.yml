@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /Src
+    schedule:
+      interval: weekly
+    groups:
+      orleans:
+        patterns: ["Microsoft.Orleans.*"]
+      testing:
+        patterns: ["NUnit*", "Microsoft.NET.Test.Sdk", "Moq", "coverlet.*"]
+      reactive:
+        patterns: ["System.Reactive", "Microsoft.Reactive.Testing"]
+
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      lint:
+        patterns: ["eslint", "@eslint/*", "eslint-plugin-*", "typescript-eslint", "globals"]
+    ignore:
+      # typescript-eslint does not yet support the TypeScript 7 API; see client/README.md.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

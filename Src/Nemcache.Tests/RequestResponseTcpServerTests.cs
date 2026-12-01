@@ -71,6 +71,7 @@ namespace Nemcache.Tests
         public void Cleanup()
         {
             _server.Stop();
+            _server.Dispose();
         }
     }
 }

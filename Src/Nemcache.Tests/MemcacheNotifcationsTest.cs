@@ -14,6 +14,12 @@ namespace Nemcache.Tests
         private ITestableObserver<ICacheNotification> _testObserver;
         private TestScheduler _testScheduler;
 
+        [TearDown]
+        public void TearDown()
+        {
+            _cache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {

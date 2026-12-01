@@ -12,12 +12,10 @@ namespace Nemcache.Service
         private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
         private readonly RequestDispatcher _dispatcher;
         private readonly TcpListener _listener;
-        private readonly TaskFactory _taskFactory;
 
         public RequestResponseTcpServer(IPAddress address, int port, RequestDispatcher dispatcher)
         {
             _dispatcher = dispatcher;
-            _taskFactory = new TaskFactory(_cancellationTokenSource.Token);
             Address = address;
             Port = port;
             _listener = new TcpListener(address, port);
@@ -29,54 +27,50 @@ namespace Nemcache.Service
         public void Start()
         {
             _listener.Start();
-
-            _taskFactory.StartNew(ListenForClients);
+            _ = Task.Run(ListenForClientsAsync);
         }
 
-        private async void ListenForClients()
+        // Never async void: an exception escaping an async void method (e.g. a cancellation racing
+        // with Stop) is rethrown on the thread pool and terminates the process.
+        private async Task ListenForClientsAsync()
         {
-            while (!_cancellationTokenSource.IsCancellationRequested)
+            var token = _cancellationTokenSource.Token;
+            while (!token.IsCancellationRequested)
             {
-                TcpClient? tcpClient = null;
+                TcpClient tcpClient;
                 try
                 {
-                    tcpClient = await _listener.AcceptTcpClientAsync();
+                    tcpClient = await _listener.AcceptTcpClientAsync(token);
                 }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                catch (SocketException)
+                catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException)
                 {
                     break;
                 }
 
-                if (tcpClient != null)
-                {
-                    tcpClient.NoDelay = true;
-                    await _taskFactory.StartNew(() => OnClientConnection(tcpClient));
-                }
+                tcpClient.NoDelay = true;
+                _ = Task.Run(() => HandleClientAsync(tcpClient));
             }
         }
 
-        private async void OnClientConnection(TcpClient tcpClient)
+        private async Task HandleClientAsync(TcpClient tcpClient)
         {
             bool disconnected = false;
             try
             {
+                using (tcpClient)
                 using (var stream = tcpClient.GetStream())
                 {
                     while (!disconnected)
                     {
-                        await _dispatcher.Dispatch(stream, stream, "", (() =>
+                        await _dispatcher.Dispatch(stream, stream, "", () =>
                             {
                                 disconnected = true;
                                 tcpClient.Close();
-                            }));
+                            });
                     }
                 }
             }
-            catch (ObjectDisposedException)
+            catch (Exception e) when (e is ObjectDisposedException or OperationCanceledException)
             {
                 // ignore disposal during shutdown
             }
@@ -86,15 +80,23 @@ namespace Nemcache.Service
             }
         }
 
+        private int _disposed;
+
         public void Stop()
         {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
             _listener.Stop();
             _cancellationTokenSource.Cancel();
         }
 
+        // Safe to call more than once: Service.Dispose and the DI container both dispose this singleton.
         public void Dispose()
         {
-            Stop();
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            _listener.Stop();
+            _cancellationTokenSource.Cancel();
             _cancellationTokenSource.Dispose();
         }
     }

@@ -135,7 +135,7 @@ public class PartitionGrainTests
         FailingPutReplicaFilter.OfflinePartition = offline;
 
         var grain = _cluster!.GrainFactory.GetGrain<IPartitionGrain>(primary);
-        Assert.ThrowsAsync<Exception>(() => grain.PutAsync(key, data));
+        await Assert.ThrowsAsync<Exception>(() => grain.PutAsync(key, data));
 
         FailingPutReplicaFilter.OfflinePartition = null;
 
@@ -194,14 +194,15 @@ public class PartitionGrainTests
         var grain = _cluster!.GrainFactory.GetGrain<IPartitionGrain>(primary);
         var putTask = grain.PutAsync(key, data);
         _cluster.StartAdditionalSilo();
-        try
+
+        // The put must complete while a silo joins. (It used to time out, but only because the ring
+        // returned the primary twice for this key and the grain deadlocked calling itself.)
+        await putTask;
+
+        foreach (var r in replicas)
         {
-            await putTask;
-            Assert.Fail("Expected timeout");
-        }
-        catch (TimeoutException)
-        {
-            // expected
+            var stored = await _cluster.GrainFactory.GetGrain<IPartitionGrain>(r).GetReplicaAsync(key);
+            Assert.That(stored, Is.EqualTo(data), $"replica {r} should hold the value");
         }
     }
 }

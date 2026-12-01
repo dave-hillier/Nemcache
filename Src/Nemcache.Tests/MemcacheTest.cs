@@ -15,6 +15,12 @@ namespace Nemcache.Tests
         private MemCache _cache;
         private TestScheduler _testScheduler;
         
+        [TearDown]
+        public void TearDown()
+        {
+            _cache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {
@@ -127,6 +133,26 @@ namespace Nemcache.Tests
             Assert.That(_cache.Used, Is.EqualTo(1UL));
             var value = _cache.Get("k").Data[0];
             Assert.That(value, Is.InRange(0, 9));
+        }
+
+        [Test]
+        public void ConcurrentReplacesKeepUsedAccurate()
+        {
+            // Regression: Replace used to subtract the old size before swapping, so concurrent replaces
+            // drove Used negative (reported as a huge ulong) and MakeSpaceForNewEntry evicted forever.
+            _cache.Add("k", 0, DateTime.MaxValue, new byte[] { 0 });
+
+            var work = Task.Run(() =>
+            {
+                for (int round = 0; round < 500; round++)
+                {
+                    Parallel.For(0, 16, i => _cache.Replace("k", 0, DateTime.MaxValue, new byte[] { (byte)i }));
+                }
+            });
+
+            Assert.That(work.Wait(TimeSpan.FromSeconds(30)), Is.True, "concurrent replaces should not hang");
+            Assert.That(_cache.Used, Is.EqualTo(1UL));
+            Assert.That(_cache.Get("k").Data, Has.Length.EqualTo(1));
         }
 
         [Test]

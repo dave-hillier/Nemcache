@@ -27,7 +27,7 @@ namespace Nemcache.Service.RequestHandlers
             var exptime = _converters.ToExpiry(commandParams[1]);
             bool success = _cache.Touch(key, exptime);
             return success
-                       ? Encoding.ASCII.GetBytes("OK\r\n")
+                       ? Encoding.ASCII.GetBytes("TOUCHED\r\n")
                        : Encoding.ASCII.GetBytes("NOT_FOUND\r\n");
         }
     }

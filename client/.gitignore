@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Yarn Berry Plug'n'Play artifacts (this project uses Yarn classic with node_modules)
+.pnp.*
+.yarn/

@@ -98,29 +98,72 @@ namespace Nemcache.Storage.Persistence
         private static (string key, byte[] value) ReadEntry(Stream stream)
         {
             Span<byte> header = stackalloc byte[8];
-            stream.Read(header);
+            stream.ReadExactly(header);
             var keyLen = BitConverter.ToInt32(header.Slice(0, 4));
             var valLen = BitConverter.ToInt32(header.Slice(4, 4));
             var keyBytes = new byte[keyLen];
-            stream.Read(keyBytes, 0, keyLen);
+            stream.ReadExactly(keyBytes);
             var valBytes = new byte[valLen];
-            stream.Read(valBytes, 0, valLen);
+            stream.ReadExactly(valBytes);
             return (System.Text.Encoding.UTF8.GetString(keyBytes), valBytes);
         }
 
         private void LoadIndex()
         {
-            foreach (var file in Directory.GetFiles(_directory, "data.*").OrderBy(f => f))
+            // Replay files oldest first. Order by numeric id: a string sort puts data.10 before data.2.
+            foreach (var file in Directory.GetFiles(_directory, "data.*").OrderBy(ExtractId))
             {
                 _currentFileId = Math.Max(_currentFileId, ExtractId(file));
-                using var stream = _fileSystem.File.Open(file, FileMode.OpenOrCreate, FileAccess.Read) as FileStream;
-                while (stream!.Position < stream.Length)
+                var fileId = ExtractId(file);
+                long goodLength, fileLength;
+                using (var stream = _fileSystem.File.Open(file, FileMode.Open, FileAccess.Read))
                 {
-                    var offset = stream.Position;
-                    var entry = ReadEntry(stream);
-                    _index[entry.key] = (ExtractId(file), offset, entry.value.Length);
+                    goodLength = fileLength = stream.Length;
+                    while (stream.Position < stream.Length)
+                    {
+                        var offset = stream.Position;
+                        if (!TryReadEntry(stream, out var key, out var value))
+                        {
+                            goodLength = offset;
+                            break;
+                        }
+                        if (value.Length == 0)
+                            _index.Remove(key); // tombstone written by Delete
+                        else
+                            _index[key] = (fileId, offset, value.Length);
+                    }
                 }
+                if (goodLength < fileLength)
+                    TruncateTornTail(file, goodLength);
             }
+        }
+
+        /// <summary>
+        /// Reads one record, or returns false if the stream ends part-way through it (a torn write).
+        /// </summary>
+        private static bool TryReadEntry(Stream stream, out string key, out byte[] value)
+        {
+            key = string.Empty;
+            value = Array.Empty<byte>();
+            Span<byte> header = stackalloc byte[8];
+            if (stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length)
+                return false;
+            var keyLen = BitConverter.ToInt32(header.Slice(0, 4));
+            var valLen = BitConverter.ToInt32(header.Slice(4, 4));
+            if (keyLen < 0 || valLen < 0 || (long)keyLen + valLen > stream.Length - stream.Position)
+                return false;
+            var keyBytes = new byte[keyLen];
+            stream.ReadExactly(keyBytes);
+            value = new byte[valLen];
+            stream.ReadExactly(value);
+            key = System.Text.Encoding.UTF8.GetString(keyBytes);
+            return true;
+        }
+
+        private void TruncateTornTail(string path, long length)
+        {
+            using var stream = _fileSystem.File.Open(path, FileMode.Open, FileAccess.Write);
+            stream.SetLength(length);
         }
 
         private static int ExtractId(string path)

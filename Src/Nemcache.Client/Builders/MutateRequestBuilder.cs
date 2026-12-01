@@ -20,7 +20,7 @@ namespace Nemcache.Client.Builders
         {
             var result = string.Format("{0} {1} {2}", _command, _key, _value);
             if (_noReply)
-                result += " " + _noReply;
+                result += " noreply";
             return Encoding.ASCII.GetBytes(result + "\r\n");
         }
 

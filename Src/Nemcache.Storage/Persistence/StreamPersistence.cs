@@ -18,6 +18,6 @@ namespace Nemcache.Storage.Persistence
         public void OnNext(ICacheNotification value) => _archiver.OnNext(value);
         public void OnError(Exception error) => _archiver.OnError(error);
         public void OnCompleted() => _archiver.OnCompleted();
-        public void Dispose() { }
+        public void Dispose() => _archiver.Dispose();
     }
 }

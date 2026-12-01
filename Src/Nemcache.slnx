@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="../global.json" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Nemcache.Comms.IntegrationTest/Nemcache.Comms.IntegrationTest.csproj" />
+    <Project Path="Nemcache.DynamoService.Tests/Nemcache.DynamoService.Tests.csproj" />
+    <Project Path="Nemcache.IntegrationTestRunner/Nemcache.IntegrationTestRunner.csproj" />
+    <Project Path="Nemcache.Tests/Nemcache.Tests.csproj" />
+  </Folder>
+  <Project Path="Nemcache.Client/Nemcache.Client.csproj" />
+  <Project Path="Nemcache.DynamoService/Nemcache.DynamoService.csproj" />
+  <Project Path="Nemcache.Service/Nemcache.Service.csproj" />
+  <Project Path="Nemcache.Storage/Nemcache.Storage.csproj" />
+</Solution>

@@ -56,7 +56,8 @@ namespace Nemcache.Storage
 
         public ulong Capacity { get; set; }
 
-        public ulong Used { get { return (ulong) _used; } }
+        // _used can dip below zero for an instant while concurrent updates settle; never report that as a huge ulong.
+        public ulong Used => (ulong)Math.Max(0, Volatile.Read(ref _used));
 
         public void Clear()
         {
@@ -104,7 +105,7 @@ namespace Nemcache.Storage
                         if (positive)
                             value += incr;
                         else
-                            value -= incr;
+                            value = incr > value ? 0 : value - incr; // decr never goes below 0
                         resultData = Encoding.ASCII.GetBytes(value.ToString(CultureInfo.InvariantCulture));
                         entry.Data = resultData;
                         return entry;
@@ -147,28 +148,31 @@ namespace Nemcache.Storage
 
         public bool Replace(string key, ulong flags, DateTime exptime, byte[] data)
         {
-            if (_cache.ContainsKey(key))
-            {
-                var existingLength = _cache[key].Data.Length;
-                Interlocked.Add(ref _used, -existingLength);
-                MakeSpaceForNewEntry(Math.Abs(data.Length - existingLength)); // In the case of replace this could be offset by the existing value
-            }
-            else
-            {
-                MakeSpaceForNewEntry(data.Length);
-            }
+            if (!_cache.TryGetValue(key, out var existing))
+                return false;
+
+            // Only the growth needs room; a smaller value frees space.
+            MakeSpaceForNewEntry(Math.Max(0, data.Length - existing.Data.Length));
 
             int eventId = Interlocked.Increment(ref _currentSequenceId);
-            bool replaced = _cache.TryUpdate(key, e => new CacheEntry
+            int replacedLength = 0;
+            bool replaced = _cache.TryUpdate(key, e =>
                 {
-                    Data = data,
-                    Expiry = exptime,
-                    Flags = flags,
-                    EventId = eventId
+                    replacedLength = e.Data.Length;
+                    return new CacheEntry
+                        {
+                            Data = data,
+                            Expiry = exptime,
+                            Flags = flags,
+                            EventId = eventId
+                        };
                 });
             if (replaced)
             {
-                Interlocked.Add(ref _used, data.Length);
+                // Account for the entry that was actually swapped out, in one atomic step. Subtracting the
+                // old size before the update let concurrent replaces drive _used negative, which Used then
+                // reported as a huge ulong, so MakeSpaceForNewEntry evicted forever.
+                Interlocked.Add(ref _used, data.Length - replacedLength);
                 _notificationsSubject.OnNext(new StoreNotification
                     {
                         Key = key,
