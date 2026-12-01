@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Configuration;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -13,45 +12,14 @@ namespace Nemcache.Service
         private readonly string _rootDirectory;
         private readonly Dictionary<string, string> _contentTypes;
 
-        public StaticFileHttpHandler()
-            : this(
-                ConfigurationManager.AppSettings["StaticFileRoot"] ?? Path.Combine("client", "dist"),
-                ParseContentTypes(ConfigurationManager.AppSettings["StaticFileTypes"]))
-        {
-        }
-
-        public StaticFileHttpHandler(string rootDirectory, Dictionary<string, string> contentTypes)
+        public StaticFileHttpHandler(string rootDirectory, IReadOnlyDictionary<string, string> contentTypes)
         {
             _rootDirectory = rootDirectory;
-            _contentTypes = contentTypes;
-        }
-
-        private static Dictionary<string, string> ParseContentTypes(string? raw)
-        {
-            var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                [".html"] = "text/html",
-                [".js"] = "application/javascript",
-                [".css"] = "text/css"
-            };
-
-            if (string.IsNullOrWhiteSpace(raw))
-                return defaults;
-
-            var pairs = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(p => p.Split('=', StringSplitOptions.RemoveEmptyEntries))
-                .Where(p => p.Length == 2)
-                .ToDictionary(p => p[0].Trim().StartsWith('.') ? p[0].Trim() : "." + p[0].Trim(),
-                              p => p[1].Trim(),
-                              StringComparer.OrdinalIgnoreCase);
-
-            foreach (var kvp in defaults)
-            {
-                if (!pairs.ContainsKey(kvp.Key))
-                    pairs[kvp.Key] = kvp.Value;
-            }
-
-            return pairs;
+            // Accept keys with or without the leading dot and match extensions case-insensitively.
+            _contentTypes = contentTypes.ToDictionary(
+                kvp => kvp.Key.StartsWith('.') ? kvp.Key : "." + kvp.Key,
+                kvp => kvp.Value,
+                StringComparer.OrdinalIgnoreCase);
         }
 
         public override async Task Get(HttpListenerContext httpContext, params string[] matches)

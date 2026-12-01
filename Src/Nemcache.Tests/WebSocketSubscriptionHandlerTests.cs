@@ -64,6 +64,13 @@ namespace Nemcache.Tests
                               Encoding.UTF8.GetBytes(i.ToString(CultureInfo.InvariantCulture)), DateTime.MaxValue));
         }
 
+        [TearDown]
+        public void TearDown()
+        {
+            _subscriptionHandler.Dispose();
+            _cache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {

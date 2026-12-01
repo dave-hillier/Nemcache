@@ -26,5 +26,5 @@ by scanning the log or reading hint files.
 This approach keeps writes sequential and allows quick recovery of the cache state. The existing eviction and
 notification mechanisms remain untouched, while persistence gains the efficiency of Bitcask’s design.
 
-The Bitcask store is optional. Set the environment variable `NEMCACHE_USE_BITCASK=1` when starting the service to
+The Bitcask store is optional. Set `Nemcache:UseBitcask` to `true` in `appsettings.json` (or the environment variable `NEMCACHE_USE_BITCASK=1`) when starting the service to
 use this mode instead of the default in-memory log.

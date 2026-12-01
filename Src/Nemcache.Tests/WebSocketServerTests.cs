@@ -35,7 +35,14 @@ namespace Nemcache.Tests
         public void Cleanup()
         {
             _clientWebSocket.Abort();
+            _clientWebSocket.Dispose();
             _webSocketServer.Stop();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeCleanup()
+        {
+            _cts.Dispose();
         }
 
         // TODO: Immediate response test

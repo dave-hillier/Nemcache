@@ -15,6 +15,12 @@ namespace Nemcache.Tests
         private MemCache _cache;
         private TestScheduler _testScheduler;
         
+        [TearDown]
+        public void TearDown()
+        {
+            _cache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {

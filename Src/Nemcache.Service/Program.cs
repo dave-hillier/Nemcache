@@ -1,102 +1,84 @@
-using System;
-using System.Collections.Generic;
-using System.Configuration;
 using System.Net;
 using System.Reactive.Concurrency;
-using Nemcache.Storage.IO;
-using Nemcache.Storage.Persistence;
-using Nemcache.Storage;
-using Nemcache.Service.RequestHandlers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Nemcache.Service;
+using Nemcache.Storage;
+using Nemcache.Storage.IO;
+using Nemcache.Storage.Persistence;
 
-namespace Nemcache.Service
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddWindowsService(o => o.ServiceName = "Nemcache");
+
+// Legacy switch, kept so existing deployments keep working.
+if (Environment.GetEnvironmentVariable("NEMCACHE_USE_BITCASK") == "1")
 {
-    internal class Program
-    {
-        private static void Main(string[] args)
-        {
-            var capacitySetting = ConfigurationManager.AppSettings["Capacity"];
-            ulong capacity = capacitySetting != null ? ulong.Parse(capacitySetting) : 1024UL * 1024 * 1024 * 4;
-
-            var portSetting = ConfigurationManager.AppSettings["Port"];
-            uint port = portSetting != null ? uint.Parse(portSetting) : 11222;
-
-            var host = Host.CreateDefaultBuilder(args)
-                .UseWindowsService()
-                .ConfigureServices(services =>
-                {
-                    services.AddSingleton<IMemCache>(sp => new MemCache(capacity, Scheduler.Default));
-                    services.AddSingleton(sp =>
-                    {
-                        var scheduler = Scheduler.Default;
-                        var cache = (IMemCache)sp.GetRequiredService<IMemCache>();
-                        var handlers = Service.GetRequestHandlers(scheduler, cache);
-                        return new RequestDispatcher(scheduler, cache, handlers);
-                    });
-                    services.AddSingleton(sp =>
-                    {
-                        var dispatcher = sp.GetRequiredService<RequestDispatcher>();
-                        return new RequestResponseTcpServer(IPAddress.Any, (int)port, dispatcher);
-                    });
-                    services.AddSingleton(sp =>
-                    {
-                        var cache = sp.GetRequiredService<IMemCache>();
-                        var handlers = new Dictionary<string, IHttpHandler>
-                        {
-                            {"/cache/(.+)", new CacheRestHttpHandler(cache)},
-                            {"/static/(.+)", new StaticFileHttpHandler()}
-                        };
-                        return new CacheRestServer(handlers, new[]
-                        {
-                            "http://localhost:8222/cache/",
-                            "http://localhost:8222/static/"
-                        });
-                    });
-                    services.AddSingleton(sp =>
-                    {
-                        var cache = sp.GetRequiredService<IMemCache>();
-                        return new WebSocketServer(new[] {"http://localhost:8222/sub/"}, o => new CacheEntrySubscriptionHandler(cache, o));
-                    });
-                    services.AddSingleton<IFileSystem, FileSystemWrapper>();
-                    var useBitcask = Environment.GetEnvironmentVariable("NEMCACHE_USE_BITCASK") == "1";
-                    if (useBitcask)
-                    {
-                        services.AddSingleton(sp =>
-                        {
-                            var fs = sp.GetRequiredService<IFileSystem>();
-                            return new BitcaskStore(fs, "data", 10_000_000);
-                        });
-                        services.AddSingleton<ICachePersistence>(sp =>
-                        {
-                            var cache = (MemCache)sp.GetRequiredService<IMemCache>();
-                            var store = sp.GetRequiredService<BitcaskStore>();
-                            return new BitcaskPersistence(store, cache);
-                        });
-                    }
-                    else
-                    {
-                        services.AddSingleton(sp =>
-                        {
-                            var cache = sp.GetRequiredService<IMemCache>();
-                            var fs = sp.GetRequiredService<IFileSystem>();
-                            return new CacheRestorer(cache, fs, "cachelog.bin");
-                        });
-                        services.AddSingleton<ICachePersistence>(sp =>
-                        {
-                            var fs = sp.GetRequiredService<IFileSystem>();
-                            var cache = (MemCache)sp.GetRequiredService<IMemCache>();
-                            var archiver = new StreamArchiver(fs, "cachelog.bin", cache, 10000);
-                            var restorer = sp.GetRequiredService<CacheRestorer>();
-                            return new StreamPersistence(archiver, restorer);
-                        });
-                    }
-                    services.AddSingleton<Service>();
-                    services.AddHostedService<Worker>();
-                })
-                .Build();
-
-            host.Run();
-        }
-    }
+    builder.Configuration[$"{NemcacheOptions.SectionName}:{nameof(NemcacheOptions.UseBitcask)}"] = "true";
 }
+
+builder.Services.AddOptions<NemcacheOptions>()
+    .Bind(builder.Configuration.GetSection(NemcacheOptions.SectionName))
+    .Validate(o => o.Port is > 0 and <= 65535, "Nemcache:Port must be a valid TCP port.")
+    .Validate(o => Uri.TryCreate(o.HttpPrefix, UriKind.Absolute, out _) && o.HttpPrefix.EndsWith('/'),
+        "Nemcache:HttpPrefix must be an absolute URL ending in '/'.")
+    .ValidateOnStart();
+
+var options = builder.Configuration.GetSection(NemcacheOptions.SectionName).Get<NemcacheOptions>() ?? new NemcacheOptions();
+
+builder.Services.AddSingleton<IScheduler>(Scheduler.Default);
+builder.Services.AddSingleton(sp =>
+    new MemCache(sp.GetRequiredService<IOptions<NemcacheOptions>>().Value.Capacity, sp.GetRequiredService<IScheduler>()));
+builder.Services.AddSingleton<IMemCache>(sp => sp.GetRequiredService<MemCache>());
+builder.Services.AddSingleton<IFileSystem, FileSystemWrapper>();
+
+builder.Services.AddSingleton(sp =>
+{
+    var scheduler = sp.GetRequiredService<IScheduler>();
+    var cache = sp.GetRequiredService<IMemCache>();
+    return new RequestDispatcher(scheduler, cache, Service.GetRequestHandlers(scheduler, cache));
+});
+builder.Services.AddSingleton(sp => new RequestResponseTcpServer(
+    IPAddress.Any,
+    sp.GetRequiredService<IOptions<NemcacheOptions>>().Value.Port,
+    sp.GetRequiredService<RequestDispatcher>()));
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<IOptions<NemcacheOptions>>().Value;
+    var cache = sp.GetRequiredService<IMemCache>();
+    var handlers = new Dictionary<string, IHttpHandler>
+    {
+        { "/cache/(.+)", new CacheRestHttpHandler(cache) },
+        { "/static/(.+)", new StaticFileHttpHandler(settings.StaticFileRoot, settings.StaticFileTypes) },
+    };
+    return new CacheRestServer(handlers, [settings.HttpPrefix + "cache/", settings.HttpPrefix + "static/"]);
+});
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<IOptions<NemcacheOptions>>().Value;
+    var cache = sp.GetRequiredService<IMemCache>();
+    return new WebSocketServer([settings.HttpPrefix + "sub/"], o => new CacheEntrySubscriptionHandler(cache, o));
+});
+
+if (options.UseBitcask)
+{
+    builder.Services.AddSingleton(sp => new BitcaskStore(sp.GetRequiredService<IFileSystem>(), "data", 10_000_000));
+    builder.Services.AddSingleton<ICachePersistence>(sp =>
+        new BitcaskPersistence(sp.GetRequiredService<BitcaskStore>(), sp.GetRequiredService<MemCache>()));
+}
+else
+{
+    builder.Services.AddSingleton(sp =>
+        new CacheRestorer(sp.GetRequiredService<IMemCache>(), sp.GetRequiredService<IFileSystem>(), "cachelog.bin"));
+    builder.Services.AddSingleton<ICachePersistence>(sp =>
+    {
+        var archiver = new StreamArchiver(sp.GetRequiredService<IFileSystem>(), "cachelog.bin", sp.GetRequiredService<MemCache>(), 10000);
+        return new StreamPersistence(archiver, sp.GetRequiredService<CacheRestorer>());
+    });
+}
+
+builder.Services.AddSingleton<Service>();
+builder.Services.AddHostedService<Worker>();
+
+builder.Build().Run();

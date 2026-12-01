@@ -135,7 +135,7 @@ public class PartitionGrainTests
         FailingPutReplicaFilter.OfflinePartition = offline;
 
         var grain = _cluster!.GrainFactory.GetGrain<IPartitionGrain>(primary);
-        Assert.ThrowsAsync<Exception>(() => grain.PutAsync(key, data));
+        await Assert.ThrowsAsync<Exception>(() => grain.PutAsync(key, data));
 
         FailingPutReplicaFilter.OfflinePartition = null;
 

@@ -19,6 +19,12 @@ namespace Nemcache.Tests.Persistence
         private MemoryStream _writeStream;
         private Mock<IFileSystem> _mockFileSystem;
 
+        [TearDown]
+        public void TearDown()
+        {
+            _originalCache.Dispose();
+        }
+
         [SetUp]
         public void Setup()
         {
