@@ -8,7 +8,7 @@
   <ItemGroup Label="Runtime">
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Orleans.Server" Version="10.4.2" />
-    <PackageVersion Include="protobuf-net" Version="3.4.51" />
+    <PackageVersion Include="protobuf-net" Version="3.4.68" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
   </ItemGroup>
 
